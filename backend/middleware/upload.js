@@ -7,10 +7,17 @@ import { ApiError } from '../utils/apiError.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const privateUploadDir = path.resolve(__dirname, '../uploads/private');
+const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const privateUploadDir = isServerless
+  ? path.join('/tmp', 'uploads', 'private')
+  : path.resolve(__dirname, '../uploads/private');
 
-if (!fs.existsSync(privateUploadDir)) {
-  fs.mkdirSync(privateUploadDir, { recursive: true });
+try {
+  if (!fs.existsSync(privateUploadDir)) {
+    fs.mkdirSync(privateUploadDir, { recursive: true });
+  }
+} catch {
+  // Graceful fallback for read-only environments
 }
 
 // Memory storage for images/videos sent to Cloudinary
