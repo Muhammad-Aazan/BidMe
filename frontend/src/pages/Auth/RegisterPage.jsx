@@ -30,11 +30,16 @@ export default function RegisterPage() {
     setError(null);
 
     try {
-      await register(name, username, email, password, role);
+      await register(name, username.trim().toLowerCase(), email.trim(), password, role);
       // Redirect to OTP verification page
-      navigate(`/verify-otp?email=${encodeURIComponent(email)}`);
+      navigate(`/verify-otp?email=${encodeURIComponent(email.trim())}`);
     } catch (err) {
-      setError(err.response?.data?.message || err.message || 'Registration failed');
+      const errData = err.response?.data;
+      if (errData?.errors && Array.isArray(errData.errors) && errData.errors.length > 0) {
+        setError(errData.errors.map((e) => e.message).join('. '));
+      } else {
+        setError(errData?.message || err.message || 'Registration failed');
+      }
     } finally {
       setLoading(false);
     }
@@ -110,7 +115,7 @@ export default function RegisterPage() {
               placeholder="e.g. elenadev"
               icon={User}
               value={username}
-              onChange={(e) => setUsername(e.target.value.toLowerCase())}
+              onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/\s+/g, '_'))}
               required
             />
 
