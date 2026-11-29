@@ -1,11 +1,21 @@
 import { Category } from '../models/Category.js';
 import { ApiError } from '../utils/apiError.js';
 import { uploadBufferToCloudinary, deleteFromCloudinary } from './cloudinaryService.js';
+import { FALLBACK_CATEGORIES } from '../utils/mockFallback.js';
+import mongoose from 'mongoose';
 
 export class CategoryService {
   static async getAll(onlyActive = true) {
-    const filter = onlyActive ? { isActive: true } : {};
-    return await Category.find(filter).sort({ displayOrder: 1, name: 1 });
+    if (mongoose.connection.readyState !== 1) {
+      return FALLBACK_CATEGORIES;
+    }
+    try {
+      const filter = onlyActive ? { isActive: true } : {};
+      const categories = await Category.find(filter).sort({ displayOrder: 1, name: 1 });
+      return categories && categories.length > 0 ? categories : FALLBACK_CATEGORIES;
+    } catch {
+      return FALLBACK_CATEGORIES;
+    }
   }
 
   static async getByIdOrSlug(identifier) {

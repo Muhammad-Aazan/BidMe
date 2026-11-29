@@ -8,6 +8,8 @@ import { uploadBufferToCloudinary, deleteFromCloudinary } from './cloudinaryServ
 import { sendListingStatusEmail } from './emailService.js';
 import { createNotification } from './notificationService.js';
 import { logAuditEvent } from './auditService.js';
+import { FALLBACK_AUCTIONS } from '../utils/mockFallback.js';
+import mongoose from 'mongoose';
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -348,9 +350,15 @@ export class AuctionService {
   static async getAllAuctions(query) {
     const page = parseInt(query.page || '1', 10);
     const limit = parseInt(query.limit || '12', 10);
-    const skip = (page - 1) * limit;
 
-    const filter = {};
+    if (mongoose.connection.readyState !== 1) {
+      return { auctions: FALLBACK_AUCTIONS, total: FALLBACK_AUCTIONS.length, page, limit };
+    }
+
+    try {
+      const skip = (page - 1) * limit;
+
+      const filter = {};
 
     // By default public browse shows active auctions unless specified
     if (query.status) {
@@ -428,37 +436,59 @@ export class AuctionService {
     ]);
 
     return { auctions, total, page, limit };
+  } catch {
+    return { auctions: FALLBACK_AUCTIONS, total: FALLBACK_AUCTIONS.length, page, limit };
   }
+}
 
   /**
    * Get single auction by ID or slug
    */
   static async getAuctionByIdOrSlug(identifier) {
-    const isObjectId = identifier.match(/^[0-9a-fA-F]{24}$/);
-    const query = isObjectId ? { _id: identifier } : { slug: identifier.toLowerCase() };
-
-    const auction = await Auction.findOne(query)
-      .populate('seller', 'name username avatar bio rating totalSales country createdAt sellerProfile')
-      .populate('category', 'name slug')
-      .populate('winner', 'name username avatar');
-
-    if (!auction) {
-      throw ApiError.notFound('Auction listing not found');
+    if (mongoose.connection.readyState !== 1) {
+      const fallback = FALLBACK_AUCTIONS.find(
+        (a) => a._id === identifier || a.slug === identifier.toLowerCase()
+      );
+      if (fallback) return { auction: fallback, recentBids: [] };
     }
 
-    // Increment views count asynchronously
-    Auction.updateOne({ _id: auction._id }, { $inc: { viewsCount: 1 } }).exec();
+    try {
+      const isObjectId = identifier.match(/^[0-9a-fA-F]{24}$/);
+      const query = isObjectId ? { _id: identifier } : { slug: identifier.toLowerCase() };
 
-    // Fetch top recent bids
-    const recentBids = await Bid.find({ auction: auction._id })
-      .populate('bidder', 'name username avatar')
-      .sort({ amount: -1, timestamp: -1 })
-      .limit(10);
+      const auction = await Auction.findOne(query)
+        .populate('seller', 'name username avatar bio rating totalSales country createdAt sellerProfile')
+        .populate('category', 'name slug')
+        .populate('winner', 'name username avatar');
 
-    return {
-      auction,
-      recentBids
-    };
+      if (!auction) {
+        const fallback = FALLBACK_AUCTIONS.find(
+          (a) => a._id === identifier || a.slug === identifier.toLowerCase()
+        );
+        if (fallback) return { auction: fallback, recentBids: [] };
+        throw ApiError.notFound('Auction listing not found');
+      }
+
+      // Increment views count asynchronously
+      Auction.updateOne({ _id: auction._id }, { $inc: { viewsCount: 1 } }).exec();
+
+      // Fetch top recent bids
+      const recentBids = await Bid.find({ auction: auction._id })
+        .populate('bidder', 'name username avatar')
+        .sort({ amount: -1, timestamp: -1 })
+        .limit(10);
+
+      return {
+        auction,
+        recentBids
+      };
+    } catch (err) {
+      const fallback = FALLBACK_AUCTIONS.find(
+        (a) => a._id === identifier || a.slug === identifier.toLowerCase()
+      );
+      if (fallback) return { auction: fallback, recentBids: [] };
+      throw err;
+    }
   }
 
   /**

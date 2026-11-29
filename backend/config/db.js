@@ -1,6 +1,16 @@
 import mongoose from 'mongoose';
+import dns from 'node:dns';
 import { env } from './env.js';
 import { logger } from './logger.js';
+
+try {
+  dns.setServers(['8.8.8.8', '1.1.1.1']);
+} catch {
+  // Ignored in restricted environments
+}
+
+// Disable buffering so requests do not hang if DB connection drops
+mongoose.set('bufferCommands', false);
 
 let isConnected = false;
 
